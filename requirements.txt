@@ -1,10 +1,13 @@
 streamlit
+groq
 pdfplumber
+pypdf
 langchain
 langchain-community
 langchain-text-splitters
 chromadb
 sentence-transformers
-pypdf
-groq
+torch
+torchvision
 pandas
+python-dotenv
