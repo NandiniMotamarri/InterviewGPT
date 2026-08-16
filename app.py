@@ -3,9 +3,13 @@ import tempfile
 
 from resume_parser import extract_resume_text
 from skill_extractor import extract_skills
-from rag import generate_questions_from_skills
+from rag import create_vector_store, generate_question
 from evaluator import evaluate_answer
 
+
+# =========================================================
+# PAGE CONFIGURATION
+# =========================================================
 
 st.set_page_config(
     page_title="InterviewGPT",
@@ -15,8 +19,9 @@ st.set_page_config(
 
 
 st.title("🤖 InterviewGPT")
+
 st.subheader(
-    "AI Interview Coach using Resume Analysis + Groq"
+    "AI Interview Coach using RAG + Groq"
 )
 
 st.markdown("---")
@@ -28,20 +33,24 @@ st.markdown("---")
 
 st.header("📄 Upload Resume")
 
+
 resume = st.file_uploader(
     "Upload Resume PDF",
-    type=["pdf"]
+    type=["pdf"],
+    key="resume_uploader"
 )
 
 
 if resume is not None:
 
+    # Save uploaded resume temporarily
     with tempfile.NamedTemporaryFile(
         delete=False,
         suffix=".pdf"
     ) as tmp:
 
-        tmp.write(resume.read())
+        tmp.write(resume.getbuffer())
+
         resume_path = tmp.name
 
 
@@ -87,59 +96,8 @@ if resume is not None:
             "Skills detected successfully!"
         )
 
-
-        # =================================================
-        # GENERATE QUESTIONS
-        # =================================================
-
-        st.markdown("---")
-
-        st.header(
-            "🎯 Personalized Interview Questions"
-        )
-
-
-        if st.button(
-            "🎯 Generate Interview Questions"
-        ):
-
-            with st.spinner(
-                "Generating questions based on your skills..."
-            ):
-
-                try:
-
-                    questions = (
-                        generate_questions_from_skills(
-                            skills
-                        )
-                    )
-
-
-                    if questions:
-
-                        st.session_state.questions = (
-                            questions
-                        )
-
-                        st.session_state.current_question = 0
-
-                        st.success(
-                            "Interview questions generated successfully!"
-                        )
-
-                    else:
-
-                        st.warning(
-                            "No questions were generated."
-                        )
-
-
-                except Exception as e:
-
-                    st.error(
-                        f"Error generating questions: {e}"
-                    )
+        # Store skills
+        st.session_state["skills"] = skills
 
 
     else:
@@ -149,27 +107,112 @@ if resume is not None:
         )
 
 
+st.markdown("---")
+
+
 # =========================================================
-# QUESTION DISPLAY
+# INTERVIEW QUESTIONS PDF
 # =========================================================
 
-if "questions" in st.session_state:
+st.header(
+    "📚 Upload Interview Questions PDF"
+)
 
-    questions = st.session_state.questions
 
-    current = st.session_state.current_question
+interview_pdf = st.file_uploader(
+    "Upload Interview Questions PDF",
+    type=["pdf"],
+    key="interview_pdf_uploader"
+)
 
+
+if interview_pdf is not None:
+
+    # Save interview questions PDF temporarily
+    with tempfile.NamedTemporaryFile(
+        delete=False,
+        suffix=".pdf"
+    ) as tmp:
+
+        tmp.write(
+            interview_pdf.getbuffer()
+        )
+
+        pdf_path = tmp.name
+
+
+    st.success(
+        "Interview Questions PDF Uploaded Successfully"
+    )
+
+
+    # =====================================================
+    # GENERATE QUESTION
+    # =====================================================
+
+    if st.button(
+        "🎯 Generate Interview Question"
+    ):
+
+        with st.spinner(
+            "Searching for a suitable interview question..."
+        ):
+
+            try:
+
+                # Create RAG vector database
+                vectordb = create_vector_store(
+                    pdf_path
+                )
+
+
+                # Get skills from resume
+                skills = st.session_state.get(
+                    "skills",
+                    []
+                )
+
+
+                # Generate question using RAG
+                question = generate_question(
+                    vectordb,
+                    skills
+                )
+
+
+                # Store question
+                st.session_state["question"] = (
+                    question
+                )
+
+
+                st.success(
+                    "Interview Question Generated Successfully!"
+                )
+
+
+            except Exception as e:
+
+                st.error(
+                    f"Error generating question: {e}"
+                )
+
+
+# =========================================================
+# DISPLAY INTERVIEW QUESTION
+# =========================================================
+
+if "question" in st.session_state:
 
     st.markdown("---")
 
-    st.header("🎤 Interview Question")
+    st.header(
+        "🎤 Interview Question"
+    )
 
-
-    # Display current question
 
     st.info(
-        f"Question {current + 1} of {len(questions)}\n\n"
-        f"{questions[current]}"
+        st.session_state["question"]
     )
 
 
@@ -180,22 +223,22 @@ if "questions" in st.session_state:
     answer = st.text_area(
         "✍️ Enter Your Answer",
         height=200,
-        key=f"answer_{current}"
+        key="answer"
     )
 
 
     # =====================================================
-    # EVALUATE
+    # EVALUATE ANSWER
     # =====================================================
 
     if st.button(
         "🤖 Evaluate Answer"
     ):
 
-        if answer.strip() == "":
+        if not answer.strip():
 
             st.warning(
-                "Please enter an answer first."
+                "Please enter an answer."
             )
 
         else:
@@ -207,7 +250,7 @@ if "questions" in st.session_state:
                 try:
 
                     feedback = evaluate_answer(
-                        questions[current],
+                        st.session_state["question"],
                         answer
                     )
 
@@ -224,37 +267,11 @@ if "questions" in st.session_state:
                     )
 
 
-                    st.success(
-                        "Answer evaluated successfully!"
-                    )
-
-
                 except Exception as e:
 
                     st.error(
                         f"Evaluation error: {e}"
                     )
-
-
-    # =====================================================
-    # NEXT QUESTION
-    # =====================================================
-
-    if current < len(questions) - 1:
-
-        if st.button(
-            "➡️ Next Question"
-        ):
-
-            st.session_state.current_question += 1
-
-            st.rerun()
-
-    else:
-
-        st.success(
-            "🎉 You completed all interview questions!"
-        )
 
 
 # =========================================================
@@ -264,6 +281,6 @@ if "questions" in st.session_state:
 st.markdown("---")
 
 st.caption(
-    "InterviewGPT | Resume Analysis | Skill Extraction | "
-    "AI Interview Questions | Answer Evaluation | Groq"
+    "InterviewGPT | Resume Analysis | "
+    "Skill Extraction | RAG | Groq"
 )
